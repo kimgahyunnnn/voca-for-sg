@@ -107,6 +107,10 @@
   .day.selected { box-shadow: 0 0 0 2px var(--warn); }
   .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 12px; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .review-btn { width: 100%; margin-bottom: 12px; padding: 12px 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; }
+  .review-btn .cnt { font-weight: 400; font-size: 13px; color: var(--warn); }
+  .review-btn.on .cnt { color: #fff; }
+  .empty-msg { color: var(--muted); font-size: 14px; grid-column: 1 / -1; text-align: center; padding: 30px 0; }
   .note { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
 </style>
 </head>
@@ -125,7 +129,7 @@
   </header>
 
   <div class="layout">
-    <main class="panel">
+    <main class="panel" id="main">
       <div class="day-head">
         <div>
           <h2 id="dayTitle"></h2>
@@ -143,6 +147,7 @@
     </main>
 
     <aside class="side">
+      <button id="btnReview" class="review-btn"></button>
       <div class="panel">
         <div class="cal-head">
           <button id="calPrev" aria-label="이전 달">‹</button>
@@ -193,21 +198,56 @@
     }
     return a;
   }
+  // [구버전 방식] NEW_START 이전 날짜는 예전 단어 408개로 예전과 똑같이 뽑는다 (기존 기록 유지)
+  const LEGACY_N = 408;
+  const legacyCache = {};
+  function legacyOrder(c) {
+    if (!legacyCache[c]) legacyCache[c] = shuffle([...Array(LEGACY_N).keys()], mulberry32(c * 7919 + 17));
+    return legacyCache[c];
+  }
+  function legacyWordsFor(dateKey) {
+    const start = dayIndex(parseKey(dateKey)) * PER_DAY;
+    const list = [];
+    for (let i = 0; i < PER_DAY; i++) {
+      const k = start + i;
+      list.push(WORD_POOL[legacyOrder(Math.floor(k / LEGACY_N))[k % LEGACY_N]]);
+    }
+    return list;
+  }
+
+  // [새 방식] NEW_START부터는 단어 묶음(batch) 순서대로, 묶음 안에서는 고정 셔플해서 하루 20개씩.
+  // 단어를 추가할 때 words.js 맨 아래에 새 묶음을 붙이면 이미 지난 날짜의 단어는 바뀌지 않는다.
+  const NEW_START = "2026-12-12";
+  const SEQ = (() => {
+    const byBatch = new Map();
+    WORD_POOL.forEach((w, i) => {
+      if (!byBatch.has(w.batch)) byBatch.set(w.batch, []);
+      byBatch.get(w.batch).push(i);
+    });
+    return [...byBatch.keys()].sort((a, b) => a - b)
+      .flatMap((b) => shuffle(byBatch.get(b), mulberry32(b * 104729 + 3)));
+  })();
   const cycleCache = {};
   function cycleOrder(c) {
     if (!cycleCache[c]) cycleCache[c] = shuffle([...Array(N).keys()], mulberry32(c * 7919 + 17));
     return cycleCache[c];
   }
-  // 전체 단어를 한 바퀴 다 돌기 전까지 같은 단어가 반복되지 않음
   function wordsFor(dateKey) {
-    const start = dayIndex(parseKey(dateKey)) * PER_DAY;
+    if (dateKey < NEW_START) return legacyWordsFor(dateKey);
+    const start = (dayIndex(parseKey(dateKey)) - dayIndex(parseKey(NEW_START))) * PER_DAY;
     const list = [];
     for (let i = 0; i < PER_DAY; i++) {
       const k = start + i;
-      list.push(WORD_POOL[cycleOrder(Math.floor(k / N))[k % N]]);
+      if (k < SEQ.length) list.push(WORD_POOL[SEQ[k]]);
+      else {
+        // 준비된 단어를 다 쓰면 전체 단어를 다시 섞어서 반복
+        const r = k - SEQ.length;
+        list.push(WORD_POOL[cycleOrder(Math.floor(r / N))[r % N]]);
+      }
     }
     return list;
   }
+  const WORD_BY_KEY = new Map(WORD_POOL.map((w) => [w.word, w]));
 
   // ---------- 기록 저장 ----------
   let records = {};
@@ -218,6 +258,47 @@
     if (!r.known.length && !r.done) delete records[k]; else records[k] = r;
     save();
   }
+  const loadJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
+
+  // 한 번 본 날짜의 단어 목록은 저장해 둔다 → 나중에 단어장이 바뀌어도 그날 단어는 그대로
+  const DAYS_KEY = "vocab-days-v1";
+  const daySnapshots = loadJSON(DAYS_KEY, {});
+  function dayWords(k) {
+    const snap = daySnapshots[k];
+    if (snap) return snap.map((w) => WORD_BY_KEY.get(w)).filter(Boolean);
+    const list = wordsFor(k);
+    if (k <= todayKey()) {
+      daySnapshots[k] = list.map((w) => w.word);
+      localStorage.setItem(DAYS_KEY, JSON.stringify(daySnapshots));
+    }
+    return list;
+  }
+
+  // 복습 모드에서 "외웠어요"로 표시한 단어
+  const REVIEW_KEY = "vocab-review-v1";
+  let reviewKnown = new Set(loadJSON(REVIEW_KEY, []));
+  const saveReview = () => localStorage.setItem(REVIEW_KEY, JSON.stringify([...reviewKnown]));
+  // 어느 날이든 한 번이라도 외웠다고 표시한 단어
+  function masteredSet() {
+    const s = new Set(reviewKnown);
+    Object.values(records).forEach((r) => r.known.forEach((w) => s.add(w)));
+    return s;
+  }
+  // 오늘 이전에 본 날짜의 단어 중 아직 못 외운 단어 (오래된 날짜부터)
+  function buildReviewList() {
+    const mastered = masteredSet();
+    const tk = todayKey();
+    const dates = [...new Set([...Object.keys(daySnapshots), ...Object.keys(records)])]
+      .filter((k) => k < tk).sort();
+    const seen = new Set();
+    const list = [];
+    dates.forEach((k) => dayWords(k).forEach((w) => {
+      if (mastered.has(w.word) || seen.has(w.word)) return;
+      seen.add(w.word);
+      list.push({ w, date: k });
+    }));
+    return list;
+  }
 
   // ---------- 상태 ----------
   const state = {
@@ -227,33 +308,57 @@
     hideWord: false,
     hideMeaning: false,
     revealed: new Set(), // "i:word" / "i:meaning"
+    review: false,       // 복습 모드 여부
+    reviewDates: [],     // 복습 카드마다 처음 나온 날짜
     calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   };
 
   const $ = (id) => document.getElementById(id);
 
   function loadDate(k) {
+    state.review = false;
     state.date = k;
-    state.words = wordsFor(k);
-    state.order = [...Array(PER_DAY).keys()];
+    state.words = dayWords(k);
+    state.order = [...Array(state.words.length).keys()];
     state.revealed.clear();
     renderAll();
   }
 
+  function startReview() {
+    const items = buildReviewList();
+    state.review = true;
+    state.words = items.map((x) => x.w);
+    state.reviewDates = items.map((x) => x.date);
+    state.order = [...Array(items.length).keys()];
+    state.revealed.clear();
+    renderAll();
+    $("main").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const isKnown = (word) => state.review ? masteredSet().has(word) : rec(state.date).known.includes(word);
+
   // ---------- 렌더링 ----------
   function renderCards() {
-    const r = rec(state.date);
     const grid = $("grid");
     grid.innerHTML = "";
+    if (state.review && !state.words.length) {
+      grid.innerHTML = `<p class="empty-msg">복습할 단어가 없어요. 지난 날짜의 단어를 모두 외웠거나, 아직 지난 학습 기록이 없어요.</p>`;
+      return;
+    }
+    const mastered = state.review ? masteredSet() : null;
+    const r = rec(state.date);
     state.order.forEach((idx, n) => {
       const w = state.words[idx];
-      const known = r.known.includes(w.word);
+      const known = state.review ? mastered.has(w.word) : r.known.includes(w.word);
+      const label = state.review
+        ? (() => { const d = parseKey(state.reviewDates[idx]); return `${d.getMonth() + 1}/${d.getDate()}`; })()
+        : n + 1;
       const wordHidden = state.hideWord && !state.revealed.has(idx + ":word");
       const meanHidden = state.hideMeaning && !state.revealed.has(idx + ":meaning");
       const card = document.createElement("div");
       card.className = "card" + (known ? " known" : "");
       card.innerHTML = `
-        <div class="top"><span>${n + 1}</span><span class="tag ${w.tag}">${w.tag}</span></div>
+        <div class="top"><span>${label}</span><span class="tag ${w.tag}">${w.tag}</span></div>
         <div class="word mask ${wordHidden ? "hidden" : ""}" data-k="${idx}:word">
           <span>${w.word}</span><span class="pos">${posLabel(w.pos)}</span>
         </div>
@@ -271,6 +376,20 @@
   }
 
   function renderHead() {
+    renderReviewBtn();
+    const btn = $("btnDone");
+    if (state.review) {
+      const total = state.words.length;
+      const m = masteredSet();
+      const known = state.words.filter((w) => m.has(w.word)).length;
+      $("dayTitle").textContent = "복습 · 아직 못 외운 단어";
+      $("progText").textContent = `외운 단어 ${known} / ${total}`;
+      $("progBar").style.width = (total ? (known / total) * 100 : 0) + "%";
+      btn.classList.remove("done");
+      btn.textContent = "복습 끝내고 오늘 단어로";
+    }
+    renderToggles();
+    if (state.review) return;
     const d = parseKey(state.date);
     const isToday = state.date === todayKey();
     const dows = ["일", "월", "화", "수", "목", "금", "토"];
@@ -278,9 +397,20 @@
     const r = rec(state.date);
     $("progText").textContent = `외운 단어 ${r.known.length} / ${PER_DAY}`;
     $("progBar").style.width = (r.known.length / PER_DAY) * 100 + "%";
-    const btn = $("btnDone");
     btn.classList.toggle("done", r.done);
     btn.textContent = r.done ? "✓ 학습 완료! (취소하려면 클릭)" : (isToday ? "오늘 학습 완료하기" : "이날 학습 완료로 기록");
+  }
+
+  function renderReviewBtn() {
+    const n = buildReviewList().length;
+    const b = $("btnReview");
+    b.classList.toggle("on", state.review);
+    b.innerHTML = state.review
+      ? "복습 중 · 오늘 단어로 돌아가기"
+      : `복습하기 <span class="cnt">못 외운 단어 ${n}개</span>`;
+  }
+
+  function renderToggles() {
     $("btnHideWord").classList.toggle("on", state.hideWord);
     $("btnHideWord").setAttribute("aria-pressed", state.hideWord);
     $("btnHideWord").textContent = state.hideWord ? "단어 보이기" : "단어 가리기";
@@ -292,7 +422,7 @@
   function renderStats() {
     const keys = Object.keys(records);
     $("stDays").textContent = keys.filter((k) => records[k].done).length;
-    $("stKnown").textContent = keys.reduce((s, k) => s + records[k].known.length, 0);
+    $("stKnown").textContent = masteredSet().size;
     // 연속 학습일: 오늘(또는 오늘 아직 안 했으면 어제)부터 거꾸로
     let streak = 0;
     const d = new Date();
@@ -341,8 +471,10 @@
   $("btnHideWord").onclick = () => { state.hideWord = !state.hideWord; state.revealed.clear(); renderHead(); renderCards(); };
   $("btnHideMeaning").onclick = () => { state.hideMeaning = !state.hideMeaning; state.revealed.clear(); renderHead(); renderCards(); };
   $("btnShuffle").onclick = () => { state.order = shuffle(state.order); renderCards(); };
-  $("btnReset").onclick = () => { state.order = [...Array(PER_DAY).keys()]; renderCards(); };
+  $("btnReset").onclick = () => { state.order = [...Array(state.words.length).keys()]; renderCards(); };
+  $("btnReview").onclick = () => (state.review ? loadDate(todayKey()) : startReview());
   $("btnDone").onclick = () => {
+    if (state.review) { loadDate(todayKey()); return; }
     const r = rec(state.date);
     setRec(state.date, { ...r, done: !r.done });
     renderAll();
@@ -364,6 +496,21 @@
       return;
     }
     const kb = e.target.closest("[data-known]");
+    if (kb && state.review) {
+      const w = kb.dataset.known;
+      const m = masteredSet();
+      if (m.has(w)) {
+        // 복습에서 외운 표시를 취소: 복습 기록과 날짜별 기록에서 모두 지운다
+        reviewKnown.delete(w);
+        Object.keys(records).forEach((k) => {
+          const r = rec(k);
+          if (r.known.includes(w)) setRec(k, { ...r, known: r.known.filter((x) => x !== w) });
+        });
+      } else reviewKnown.add(w);
+      saveReview();
+      renderHead(); renderCards(); renderStats(); renderCalendar();
+      return;
+    }
     if (kb) {
       const r = rec(state.date);
       const w = kb.dataset.known;
