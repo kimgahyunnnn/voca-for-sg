@@ -111,6 +111,10 @@
   .review-btn .cnt { font-weight: 400; font-size: 13px; color: var(--warn); }
   .review-btn.on .cnt { color: #fff; }
   .empty-msg { color: var(--muted); font-size: 14px; grid-column: 1 / -1; text-align: center; padding: 30px 0; }
+  .share-btn { width: 100%; margin-bottom: 12px; padding: 12px 14px; font-weight: 600; background: #fee500; border-color: #f0d800; color: #191919; }
+  .share-btn:hover { background: #f5dc00; border-color: #e6cf00; }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 10; max-width: calc(100% - 40px); text-align: center; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .note { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
 </style>
 </head>
@@ -148,6 +152,7 @@
 
     <aside class="side">
       <button id="btnReview" class="review-btn"></button>
+      <button id="btnShare" class="share-btn">📤 오늘 기록 공유하기</button>
       <div class="panel">
         <div class="cal-head">
           <button id="calPrev" aria-label="이전 달">‹</button>
@@ -166,6 +171,7 @@
   </div>
 </div>
 
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="words.js"></script>
 <script>
 (() => {
@@ -423,12 +429,69 @@
     const keys = Object.keys(records);
     $("stDays").textContent = keys.filter((k) => records[k].done).length;
     $("stKnown").textContent = masteredSet().size;
-    // 연속 학습일: 오늘(또는 오늘 아직 안 했으면 어제)부터 거꾸로
+    $("stStreak").textContent = streakCount();
+  }
+
+  // 연속 학습일: 오늘(또는 오늘 아직 안 했으면 어제)부터 거꾸로
+  function streakCount() {
     let streak = 0;
     const d = new Date();
     if (!rec(keyOf(d)).done) d.setDate(d.getDate() - 1);
     while (rec(keyOf(d)).done) { streak++; d.setDate(d.getDate() - 1); }
-    $("stStreak").textContent = streak;
+    return streak;
+  }
+
+  // ---------- 오늘 기록 공유 ----------
+  function shareText() {
+    const tk = todayKey();
+    const d = parseKey(tk);
+    const dows = ["일", "월", "화", "수", "목", "금", "토"];
+    const r = rec(tk);
+    const status = r.done ? "✅ 오늘 학습 완료!" : r.known.length ? "✏️ 오늘 공부하는 중" : "💤 오늘은 아직 시작 전";
+    const lines = [
+      `📚 오늘의 영단어 20 · ${d.getMonth() + 1}월 ${d.getDate()}일 (${dows[d.getDay()]})`,
+      status,
+      `· 오늘 외운 단어 ${r.known.length} / ${PER_DAY}`,
+      `· 🔥 연속 학습 ${streakCount()}일`,
+      `· 완료한 날 ${Object.values(records).filter((x) => x.done).length}일 · 지금까지 외운 단어 ${masteredSet().size}개`,
+    ];
+    const left = buildReviewList().length;
+    if (left) lines.push(`· 복습할 단어 ${left}개 남음`);
+    if (location.protocol.startsWith("http")) lines.push("", location.origin + location.pathname);
+    return lines.join("\n");
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch {}
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    return ok;
+  }
+
+  async function shareToday() {
+    const text = shareText();
+    // 휴대폰: 공유 창(카카오톡 등)을 띄운다
+    const touch = matchMedia("(pointer: coarse)").matches;
+    if (touch && navigator.share) {
+      try { await navigator.share({ text }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    // 컴퓨터: 클립보드에 복사
+    if (await copyText(text)) toast("기록을 복사했어요. 카톡 대화창에 붙여넣기 하세요.");
+    else { prompt("아래 내용을 복사해서 보내세요.", text); }
   }
 
   function renderCalendar() {
@@ -472,6 +535,7 @@
   $("btnHideMeaning").onclick = () => { state.hideMeaning = !state.hideMeaning; state.revealed.clear(); renderHead(); renderCards(); };
   $("btnShuffle").onclick = () => { state.order = shuffle(state.order); renderCards(); };
   $("btnReset").onclick = () => { state.order = [...Array(state.words.length).keys()]; renderCards(); };
+  $("btnShare").onclick = shareToday;
   $("btnReview").onclick = () => (state.review ? loadDate(todayKey()) : startReview());
   $("btnDone").onclick = () => {
     if (state.review) { loadDate(todayKey()); return; }
