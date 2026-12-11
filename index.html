@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>오늘의 영단어 20</title>
+<style>
+  :root {
+    --bg: #f6f5f1;
+    --card: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b7078;
+    --line: #e4e2dc;
+    --accent: #2f6f5e;
+    --accent-soft: #dcebe5;
+    --accent-mid: #9cc7b8;
+    --warn: #b4542d;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 4px 0 0; font-size: 14px; }
+  .stats { display: flex; gap: 10px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; text-align: center; min-width: 84px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+
+  .layout { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
+  @media (max-width: 880px) { .layout { grid-template-columns: 1fr; } .side { order: -1; } }
+
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+
+  .day-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .day-head h2 { margin: 0; font-size: 18px; }
+  .progress { font-size: 13px; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 6px; width: 200px; max-width: 100%; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  button {
+    font: inherit; font-size: 14px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 8px 14px; border-radius: 10px; transition: background .15s, border-color .15s;
+  }
+  button:hover { border-color: #c9c6bd; background: #fbfaf7; }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary.done { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-mid); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .card {
+    position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 128px;
+  }
+  .card.known { border-color: var(--accent-mid); background: #f7fbf9; }
+  .card .top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: #f0eee8; color: var(--muted); }
+  .tag.OPIc { background: #f6e9e2; color: var(--warn); }
+  .word { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 6px; }
+  .pos { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .meaning { font-size: 15px; }
+  .mask {
+    cursor: pointer; border-radius: 6px; user-select: none;
+  }
+  .mask.hidden { background: #ecebe6; color: transparent !important; }
+  .mask.hidden * { visibility: hidden; }
+  .mask.hidden::after { content: "탭해서 보기"; color: #a3a29c; font-size: 12px; font-weight: 400; position: absolute; }
+  .mask.hidden { position: relative; display: flex; align-items: center; justify-content: center; min-height: 30px; }
+  .card .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; }
+  .speak { border: none; background: none; padding: 2px 4px; font-size: 15px; color: var(--muted); }
+  .speak:hover { background: #f0eee8; }
+  .known-btn { font-size: 12px; padding: 4px 10px; border-radius: 99px; }
+  .known-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .finish { margin-top: 18px; display: flex; justify-content: center; }
+  .finish button { padding: 12px 28px; font-size: 15px; font-weight: 600; }
+
+  /* 캘린더 */
+  .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .cal-head h3 { margin: 0; font-size: 16px; }
+  .cal-head button { padding: 4px 10px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .dow { font-size: 11px; color: var(--muted); text-align: center; padding-bottom: 4px; }
+  .dow.sun { color: var(--warn); }
+  .day {
+    aspect-ratio: 1; border-radius: 8px; border: 1px solid transparent; background: #f3f2ee;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-size: 13px; padding: 0; position: relative; font-variant-numeric: tabular-nums;
+  }
+  .day small { font-size: 9px; line-height: 1; color: var(--accent); margin-top: 2px; }
+  .day.empty { background: none; border: none; cursor: default; }
+  .day.future { color: #c3c1ba; background: #f8f7f4; cursor: not-allowed; }
+  .day.partial { background: var(--accent-soft); }
+  .day.done { background: var(--accent); color: #fff; }
+  .day.done small { color: #d6ece4; }
+  .day.today { border-color: var(--ink); }
+  .day.selected { box-shadow: 0 0 0 2px var(--warn); }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 12px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>오늘의 영단어 20</h1>
+      <p class="sub">토익 · 오픽 빈출 단어를 매일 20개씩. 날짜마다 다른 단어가 나와요.</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="stStreak">0</b><span>연속 학습일</span></div>
+      <div class="stat"><b id="stDays">0</b><span>완료한 날</span></div>
+      <div class="stat"><b id="stKnown">0</b><span>외운 단어</span></div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <main class="panel">
+      <div class="day-head">
+        <div>
+          <h2 id="dayTitle"></h2>
+          <div class="progress"><span id="progText"></span><div class="bar"><i id="progBar"></i></div></div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btnHideWord" aria-pressed="false">단어 가리기</button>
+        <button id="btnHideMeaning" aria-pressed="false">뜻 가리기</button>
+        <button id="btnShuffle">순서 섞기</button>
+        <button id="btnReset">원래 순서</button>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="finish"><button class="primary" id="btnDone">오늘 학습 완료하기</button></div>
+    </main>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="cal-head">
+          <button id="calPrev" aria-label="이전 달">‹</button>
+          <h3 id="calTitle"></h3>
+          <button id="calNext" aria-label="다음 달">›</button>
+        </div>
+        <div class="cal" id="cal"></div>
+        <div class="legend">
+          <span><i style="background:var(--accent)"></i>학습 완료</span>
+          <span><i style="background:var(--accent-soft)"></i>진행 중</span>
+          <span><i style="border:1px solid var(--ink)"></i>오늘</span>
+        </div>
+        <p class="note">날짜를 누르면 그날의 단어를 다시 볼 수 있어요. 기록은 이 브라우저에 저장돼요.</p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="words.js"></script>
+<script>
+(() => {
+  const PER_DAY = 20;
+  const STORE_KEY = "vocab-records-v1";
+  const EPOCH = Date.UTC(2020, 0, 1);
+  const N = WORD_POOL.length;
+
+  // ---------- 날짜 유틸 ----------
+  const pad = (n) => String(n).padStart(2, "0");
+  const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+  const dayIndex = (d) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - EPOCH) / 86400000);
+  const todayKey = () => keyOf(new Date());
+
+  // ---------- 날짜별 단어 선정 (시드 고정 셔플) ----------
+  function mulberry32(a) {
+    return () => {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function shuffle(arr, rand = Math.random) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  const cycleCache = {};
+  function cycleOrder(c) {
+    if (!cycleCache[c]) cycleCache[c] = shuffle([...Array(N).keys()], mulberry32(c * 7919 + 17));
+    return cycleCache[c];
+  }
+  // 전체 단어를 한 바퀴 다 돌기 전까지 같은 단어가 반복되지 않음
+  function wordsFor(dateKey) {
+    const start = dayIndex(parseKey(dateKey)) * PER_DAY;
+    const list = [];
+    for (let i = 0; i < PER_DAY; i++) {
+      const k = start + i;
+      list.push(WORD_POOL[cycleOrder(Math.floor(k / N))[k % N]]);
+    }
+    return list;
+  }
+
+  // ---------- 기록 저장 ----------
+  let records = {};
+  try { records = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { records = {}; }
+  const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(records));
+  const rec = (k) => records[k] || { known: [], done: false };
+  function setRec(k, r) {
+    if (!r.known.length && !r.done) delete records[k]; else records[k] = r;
+    save();
+  }
+
+  // ---------- 상태 ----------
+  const state = {
+    date: todayKey(),
+    words: [],
+    order: [],
+    hideWord: false,
+    hideMeaning: false,
+    revealed: new Set(), // "i:word" / "i:meaning"
+    calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function loadDate(k) {
+    state.date = k;
+    state.words = wordsFor(k);
+    state.order = [...Array(PER_DAY).keys()];
+    state.revealed.clear();
+    renderAll();
+  }
+
+  // ---------- 렌더링 ----------
+  function renderCards() {
+    const r = rec(state.date);
+    const grid = $("grid");
+    grid.innerHTML = "";
+    state.order.forEach((idx, n) => {
+      const w = state.words[idx];
+      const known = r.known.includes(w.word);
+      const wordHidden = state.hideWord && !state.revealed.has(idx + ":word");
+      const meanHidden = state.hideMeaning && !state.revealed.has(idx + ":meaning");
+      const card = document.createElement("div");
+      card.className = "card" + (known ? " known" : "");
+      card.innerHTML = `
+        <div class="top"><span>${n + 1}</span><span class="tag ${w.tag}">${w.tag}</span></div>
+        <div class="word mask ${wordHidden ? "hidden" : ""}" data-k="${idx}:word">
+          <span>${w.word}</span><span class="pos">${posLabel(w.pos)}</span>
+        </div>
+        <div class="meaning mask ${meanHidden ? "hidden" : ""}" data-k="${idx}:meaning"><span>${w.meaning}</span></div>
+        <div class="foot">
+          <button class="speak" data-say="${w.word}" title="발음 듣기" aria-label="${w.word} 발음 듣기">🔊</button>
+          <button class="known-btn ${known ? "on" : ""}" data-known="${w.word}">${known ? "✓ 외웠어요" : "외웠어요"}</button>
+        </div>`;
+      grid.appendChild(card);
+    });
+  }
+
+  function posLabel(p) {
+    return { n: "명사", v: "동사", a: "형용사", ad: "부사", ph: "표현" }[p] || p;
+  }
+
+  function renderHead() {
+    const d = parseKey(state.date);
+    const isToday = state.date === todayKey();
+    const dows = ["일", "월", "화", "수", "목", "금", "토"];
+    $("dayTitle").textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${dows[d.getDay()]})${isToday ? " · 오늘" : ""}`;
+    const r = rec(state.date);
+    $("progText").textContent = `외운 단어 ${r.known.length} / ${PER_DAY}`;
+    $("progBar").style.width = (r.known.length / PER_DAY) * 100 + "%";
+    const btn = $("btnDone");
+    btn.classList.toggle("done", r.done);
+    btn.textContent = r.done ? "✓ 학습 완료! (취소하려면 클릭)" : (isToday ? "오늘 학습 완료하기" : "이날 학습 완료로 기록");
+    $("btnHideWord").classList.toggle("on", state.hideWord);
+    $("btnHideWord").setAttribute("aria-pressed", state.hideWord);
+    $("btnHideWord").textContent = state.hideWord ? "단어 보이기" : "단어 가리기";
+    $("btnHideMeaning").classList.toggle("on", state.hideMeaning);
+    $("btnHideMeaning").setAttribute("aria-pressed", state.hideMeaning);
+    $("btnHideMeaning").textContent = state.hideMeaning ? "뜻 보이기" : "뜻 가리기";
+  }
+
+  function renderStats() {
+    const keys = Object.keys(records);
+    $("stDays").textContent = keys.filter((k) => records[k].done).length;
+    $("stKnown").textContent = keys.reduce((s, k) => s + records[k].known.length, 0);
+    // 연속 학습일: 오늘(또는 오늘 아직 안 했으면 어제)부터 거꾸로
+    let streak = 0;
+    const d = new Date();
+    if (!rec(keyOf(d)).done) d.setDate(d.getDate() - 1);
+    while (rec(keyOf(d)).done) { streak++; d.setDate(d.getDate() - 1); }
+    $("stStreak").textContent = streak;
+  }
+
+  function renderCalendar() {
+    const m = state.calMonth;
+    $("calTitle").textContent = `${m.getFullYear()}년 ${m.getMonth() + 1}월`;
+    const cal = $("cal");
+    cal.innerHTML = "";
+    ["일", "월", "화", "수", "목", "금", "토"].forEach((d, i) => {
+      const el = document.createElement("div");
+      el.className = "dow" + (i === 0 ? " sun" : "");
+      el.textContent = d;
+      cal.appendChild(el);
+    });
+    for (let i = 0; i < m.getDay(); i++) {
+      const e = document.createElement("div"); e.className = "day empty"; cal.appendChild(e);
+    }
+    const last = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    const tk = todayKey();
+    for (let day = 1; day <= last; day++) {
+      const k = keyOf(new Date(m.getFullYear(), m.getMonth(), day));
+      const r = rec(k);
+      const b = document.createElement("button");
+      b.className = "day";
+      if (k > tk) b.classList.add("future");
+      else if (r.done) b.classList.add("done");
+      else if (r.known.length) b.classList.add("partial");
+      if (k === tk) b.classList.add("today");
+      if (k === state.date) b.classList.add("selected");
+      b.innerHTML = `${day}${r.done ? "<small>완료</small>" : r.known.length ? `<small>${r.known.length}/${PER_DAY}</small>` : ""}`;
+      b.dataset.date = k;
+      b.disabled = k > tk;
+      b.setAttribute("aria-label", `${m.getMonth() + 1}월 ${day}일${r.done ? " 학습 완료" : ""}`);
+      cal.appendChild(b);
+    }
+  }
+
+  function renderAll() { renderHead(); renderCards(); renderStats(); renderCalendar(); }
+
+  // ---------- 이벤트 ----------
+  $("btnHideWord").onclick = () => { state.hideWord = !state.hideWord; state.revealed.clear(); renderHead(); renderCards(); };
+  $("btnHideMeaning").onclick = () => { state.hideMeaning = !state.hideMeaning; state.revealed.clear(); renderHead(); renderCards(); };
+  $("btnShuffle").onclick = () => { state.order = shuffle(state.order); renderCards(); };
+  $("btnReset").onclick = () => { state.order = [...Array(PER_DAY).keys()]; renderCards(); };
+  $("btnDone").onclick = () => {
+    const r = rec(state.date);
+    setRec(state.date, { ...r, done: !r.done });
+    renderAll();
+  };
+
+  $("grid").addEventListener("click", (e) => {
+    const mask = e.target.closest(".mask");
+    if (mask && mask.classList.contains("hidden")) {
+      state.revealed.add(mask.dataset.k);
+      mask.classList.remove("hidden");
+      return;
+    }
+    const say = e.target.closest("[data-say]");
+    if (say && "speechSynthesis" in window) {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(say.dataset.say);
+      u.lang = "en-US"; u.rate = 0.9;
+      speechSynthesis.speak(u);
+      return;
+    }
+    const kb = e.target.closest("[data-known]");
+    if (kb) {
+      const r = rec(state.date);
+      const w = kb.dataset.known;
+      const known = r.known.includes(w) ? r.known.filter((x) => x !== w) : [...r.known, w];
+      // 20개를 모두 외우면 자동으로 완료 처리
+      setRec(state.date, { known, done: r.done || known.length === PER_DAY });
+      renderAll();
+    }
+  });
+
+  $("cal").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-date]");
+    if (b && !b.disabled) loadDate(b.dataset.date);
+  });
+  $("calPrev").onclick = () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); };
+  $("calNext").onclick = () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); };
+
+  loadDate(todayKey());
+})();
+</script>
+</body>
+</html>
