@@ -89,7 +89,7 @@
   .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .cal-head h3 { margin: 0; font-size: 16px; }
   .cal-head button { padding: 4px 10px; }
-  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .dow { font-size: 11px; color: var(--muted); text-align: center; padding-bottom: 4px; }
   .dow.sun { color: var(--warn); }
   .day {
@@ -101,8 +101,11 @@
   .day.empty { background: none; border: none; cursor: default; }
   .day.future { color: #c3c1ba; background: #f8f7f4; cursor: not-allowed; }
   .day.partial { background: var(--accent-soft); }
+  .day.missed { background: #f8e0d6; color: var(--warn); }
+  .day.missed small { color: var(--warn); }
   .day.done { background: var(--accent); color: #fff; }
   .day.done small { color: #d6ece4; }
+  .day.future small { color: #b3b1aa; }
   .day.today { border-color: var(--ink); }
   .day.selected { box-shadow: 0 0 0 2px var(--warn); }
   .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 12px; flex-wrap: wrap; }
@@ -115,6 +118,23 @@
   .share-btn:hover { background: #f5dc00; border-color: #e6cf00; }
   .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 10; max-width: calc(100% - 40px); text-align: center; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  /* 주간 테스트 */
+  [hidden] { display: none !important; }
+  .test { max-width: 520px; margin: 0 auto; padding: 8px 0; }
+  .test .q { font-size: 30px; font-weight: 700; text-align: center; margin: 18px 0 2px; overflow-wrap: anywhere; }
+  .test .qpos { text-align: center; color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .test .opts { display: grid; gap: 8px; }
+  .test .opts button { padding: 13px 16px; font-size: 15px; text-align: left; }
+  .test .opts button:disabled { cursor: default; color: var(--ink); }
+  .test .opts button.right { background: var(--accent-soft); border-color: var(--accent); }
+  .test .opts button.wrong { background: #f8e0d6; border-color: var(--warn); }
+  .test .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+  .test .fb { text-align: center; min-height: 24px; margin: 14px 0 0; font-weight: 600; }
+  .test .score { text-align: center; font-size: 40px; font-weight: 700; margin: 10px 0 0; }
+  .test .center { text-align: center; color: var(--muted); margin: 4px 0 0; }
+  .test ul { list-style: none; margin: 18px 0 0; padding: 0; }
+  .test li { display: flex; justify-content: space-between; gap: 14px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+  .test li span { text-align: right; color: var(--muted); }
   .note { font-size: 12px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
 </style>
 </head>
@@ -123,7 +143,7 @@
   <header>
     <div>
       <h1>오늘의 영단어 20</h1>
-      <p class="sub">토익 · 오픽 빈출 단어를 매일 20개씩. 날짜마다 다른 단어가 나와요.</p>
+      <p class="sub">토익 · 오픽 빈출 단어를 월~토 매일 20개씩. 일요일에는 한 주 단어를 복습하고 테스트해요.</p>
     </div>
     <div class="stats">
       <div class="stat"><b id="stStreak">0</b><span>연속 학습일</span></div>
@@ -140,14 +160,15 @@
           <div class="progress"><span id="progText"></span><div class="bar"><i id="progBar"></i></div></div>
         </div>
       </div>
-      <div class="toolbar">
+      <div class="toolbar" id="toolbar">
         <button id="btnHideWord" aria-pressed="false">단어 가리기</button>
         <button id="btnHideMeaning" aria-pressed="false">뜻 가리기</button>
         <button id="btnShuffle">순서 섞기</button>
         <button id="btnReset">원래 순서</button>
       </div>
       <div class="grid" id="grid"></div>
-      <div class="finish"><button class="primary" id="btnDone">오늘 학습 완료하기</button></div>
+      <div class="test" id="test" hidden></div>
+      <div class="finish" id="finish"><button class="primary" id="btnDone">오늘 학습 완료하기</button></div>
     </main>
 
     <aside class="side">
@@ -163,6 +184,7 @@
         <div class="legend">
           <span><i style="background:var(--accent)"></i>학습 완료</span>
           <span><i style="background:var(--accent-soft)"></i>진행 중</span>
+          <span><i style="background:#f8e0d6"></i>미학습</span>
           <span><i style="border:1px solid var(--ink)"></i>오늘</span>
         </div>
         <p class="note">날짜를 누르면 그날의 단어를 다시 볼 수 있어요. 기록은 이 브라우저에 저장돼요.</p>
@@ -224,6 +246,15 @@
   // [새 방식] NEW_START부터는 단어 묶음(batch) 순서대로, 묶음 안에서는 고정 셔플해서 하루 20개씩.
   // 단어를 추가할 때 words.js 맨 아래에 새 묶음을 붙이면 이미 지난 날짜의 단어는 바뀌지 않는다.
   const NEW_START = "2026-12-12";
+
+  // [주간 복습] 이 날짜 이후의 일요일은 새 단어 없이 그 주(월~토) 단어를 복습하고 테스트한다.
+  const WEEKLY_START = "2026-12-14";
+  const isWeekly = (k) => k >= WEEKLY_START && parseKey(k).getDay() === 0;
+  const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); };
+  // dateKey 전까지 지나간 복습 일요일 수 → 그만큼 빼야 단어를 건너뛰지 않는다
+  const FIRST_WEEKLY = dayIndex(parseKey(WEEKLY_START)) + ((7 - parseKey(WEEKLY_START).getDay()) % 7);
+  const weeklyBefore = (dateKey) => Math.max(0, Math.ceil((dayIndex(parseKey(dateKey)) - FIRST_WEEKLY) / 7));
+
   const SEQ = (() => {
     const byBatch = new Map();
     WORD_POOL.forEach((w, i) => {
@@ -240,7 +271,7 @@
   }
   function wordsFor(dateKey) {
     if (dateKey < NEW_START) return legacyWordsFor(dateKey);
-    const start = (dayIndex(parseKey(dateKey)) - dayIndex(parseKey(NEW_START))) * PER_DAY;
+    const start = (dayIndex(parseKey(dateKey)) - dayIndex(parseKey(NEW_START)) - weeklyBefore(dateKey)) * PER_DAY;
     const list = [];
     for (let i = 0; i < PER_DAY; i++) {
       const k = start + i;
@@ -261,10 +292,19 @@
   const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(records));
   const rec = (k) => records[k] || { known: [], done: false };
   function setRec(k, r) {
-    if (!r.known.length && !r.done) delete records[k]; else records[k] = r;
+    if (!r.known.length && !r.done && !r.test) delete records[k]; else records[k] = r;
     save();
   }
   const loadJSON = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch { return fallback; } };
+
+  // 학습을 시작한 날: 이 날부터 공부하지 않고 지나간 날을 "미학습"으로 표시한다
+  const START_KEY = "vocab-start-v1";
+  let startDate = localStorage.getItem(START_KEY);
+  if (!startDate) {
+    startDate = [...Object.keys(records), todayKey()].sort()[0];
+    localStorage.setItem(START_KEY, startDate);
+  }
+  const isMissed = (k) => k >= startDate && k < todayKey() && !rec(k).done && !rec(k).known.length;
 
   // 한 번 본 날짜의 단어 목록은 저장해 둔다 → 나중에 단어장이 바뀌어도 그날 단어는 그대로
   const DAYS_KEY = "vocab-days-v1";
@@ -276,6 +316,21 @@
     if (k <= todayKey()) {
       daySnapshots[k] = list.map((w) => w.word);
       localStorage.setItem(DAYS_KEY, JSON.stringify(daySnapshots));
+    }
+    return list;
+  }
+
+  // 일요일(k)이 속한 주의 월~토 단어와 각각의 날짜
+  function weekItems(k) {
+    const seen = new Set();
+    const list = [];
+    for (let i = 6; i >= 1; i--) {
+      const date = addDays(k, -i);
+      dayWords(date).forEach((w) => {
+        if (seen.has(w.word)) return;
+        seen.add(w.word);
+        list.push({ w, date });
+      });
     }
     return list;
   }
@@ -295,7 +350,7 @@
     const mastered = masteredSet();
     const tk = todayKey();
     const dates = [...new Set([...Object.keys(daySnapshots), ...Object.keys(records)])]
-      .filter((k) => k < tk).sort();
+      .filter((k) => k < tk && !isWeekly(k)).sort();
     const seen = new Set();
     const list = [];
     dates.forEach((k) => dayWords(k).forEach((w) => {
@@ -315,6 +370,8 @@
     hideMeaning: false,
     revealed: new Set(), // "i:word" / "i:meaning"
     review: false,       // 복습 모드 여부
+    weekly: false,       // 일요일 주간 복습 화면 여부
+    test: null,          // 진행 중인 주간 테스트
     reviewDates: [],     // 복습 카드마다 처음 나온 날짜
     calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   };
@@ -323,8 +380,12 @@
 
   function loadDate(k) {
     state.review = false;
+    state.test = null;
     state.date = k;
-    state.words = dayWords(k);
+    state.weekly = isWeekly(k);
+    const items = state.weekly ? weekItems(k) : null;
+    state.words = items ? items.map((x) => x.w) : dayWords(k);
+    state.reviewDates = items ? items.map((x) => x.date) : [];
     state.order = [...Array(state.words.length).keys()];
     state.revealed.clear();
     renderAll();
@@ -333,6 +394,8 @@
   function startReview() {
     const items = buildReviewList();
     state.review = true;
+    state.weekly = false;
+    state.test = null;
     state.words = items.map((x) => x.w);
     state.reviewDates = items.map((x) => x.date);
     state.order = [...Array(items.length).keys()];
@@ -341,7 +404,8 @@
     $("main").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const isKnown = (word) => state.review ? masteredSet().has(word) : rec(state.date).known.includes(word);
+  // 여러 날짜의 단어를 함께 보는 화면(복습 모드, 일요일 주간 복습)
+  const isMixed = () => state.review || state.weekly;
 
   // ---------- 렌더링 ----------
   function renderCards() {
@@ -351,13 +415,13 @@
       grid.innerHTML = `<p class="empty-msg">복습할 단어가 없어요. 지난 날짜의 단어를 모두 외웠거나, 아직 지난 학습 기록이 없어요.</p>`;
       return;
     }
-    const mastered = state.review ? masteredSet() : null;
+    const mastered = isMixed() ? masteredSet() : null;
     const r = rec(state.date);
     state.order.forEach((idx, n) => {
       const w = state.words[idx];
-      const known = state.review ? mastered.has(w.word) : r.known.includes(w.word);
-      const label = state.review
-        ? (() => { const d = parseKey(state.reviewDates[idx]); return `${d.getMonth() + 1}/${d.getDate()}`; })()
+      const known = mastered ? mastered.has(w.word) : r.known.includes(w.word);
+      const label = isMixed()
+        ? (() => { const d = parseKey(state.reviewDates[idx]); return `${d.getMonth() + 1}/${d.getDate()} (${DOWS[d.getDay()]})`; })()
         : n + 1;
       const wordHidden = state.hideWord && !state.revealed.has(idx + ":word");
       const meanHidden = state.hideMeaning && !state.revealed.has(idx + ":meaning");
@@ -377,12 +441,16 @@
     });
   }
 
+  const DOWS = ["일", "월", "화", "수", "목", "금", "토"];
   function posLabel(p) {
     return { n: "명사", v: "동사", a: "형용사", ad: "부사", ph: "표현" }[p] || p;
   }
 
   function renderHead() {
     renderReviewBtn();
+    const testing = !!state.test;
+    $("toolbar").hidden = $("grid").hidden = $("finish").hidden = testing;
+    $("test").hidden = !testing;
     const btn = $("btnDone");
     if (state.review) {
       const total = state.words.length;
@@ -401,6 +469,17 @@
     const dows = ["일", "월", "화", "수", "목", "금", "토"];
     $("dayTitle").textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${dows[d.getDay()]})${isToday ? " · 오늘" : ""}`;
     const r = rec(state.date);
+    if (state.weekly) {
+      const m = masteredSet();
+      const known = state.words.filter((w) => m.has(w.word)).length;
+      $("dayTitle").textContent += state.test ? " · 주간 테스트" : " · 주간 복습";
+      $("progText").textContent = `이번 주 외운 단어 ${known} / ${state.words.length}` +
+        (r.test ? ` · 테스트 ${r.test.score} / ${r.test.total}` : "");
+      $("progBar").style.width = (known / state.words.length) * 100 + "%";
+      btn.classList.remove("done");
+      btn.textContent = r.test ? "주간 테스트 다시 보기" : "주간 테스트 시작하기";
+      return;
+    }
     $("progText").textContent = `외운 단어 ${r.known.length} / ${PER_DAY}`;
     $("progBar").style.width = (r.known.length / PER_DAY) * 100 + "%";
     btn.classList.toggle("done", r.done);
@@ -448,10 +527,17 @@
     const dows = ["일", "월", "화", "수", "목", "금", "토"];
     const r = rec(tk);
     const status = r.done ? "✅ 오늘 학습 완료!" : r.known.length ? "✏️ 오늘 공부하는 중" : "💤 오늘은 아직 시작 전";
+    const weekly = isWeekly(tk);
+    const week = weekly ? weekItems(tk) : [];
+    const mastered = masteredSet();
+    const todayLines = weekly
+      ? [`· 이번 주 외운 단어 ${week.filter((x) => mastered.has(x.w.word)).length} / ${week.length}`,
+         ...(r.test ? [`· 📝 주간 테스트 ${r.test.score} / ${r.test.total}`] : [])]
+      : [`· 오늘 외운 단어 ${r.known.length} / ${PER_DAY}`];
     const lines = [
       `📚 오늘의 영단어 20 · ${d.getMonth() + 1}월 ${d.getDate()}일 (${dows[d.getDay()]})`,
-      status,
-      `· 오늘 외운 단어 ${r.known.length} / ${PER_DAY}`,
+      weekly ? (r.done ? "✅ 주간 복습·테스트 완료!" : "🔁 오늘은 주간 복습하는 날") : status,
+      ...todayLines,
       `· 🔥 연속 학습 ${streakCount()}일`,
       `· 완료한 날 ${Object.values(records).filter((x) => x.done).length}일 · 지금까지 외운 단어 ${masteredSet().size}개`,
     ];
@@ -518,14 +604,98 @@
       if (k > tk) b.classList.add("future");
       else if (r.done) b.classList.add("done");
       else if (r.known.length) b.classList.add("partial");
+      else if (isMissed(k)) b.classList.add("missed");
       if (k === tk) b.classList.add("today");
       if (k === state.date) b.classList.add("selected");
-      b.innerHTML = `${day}${r.done ? "<small>완료</small>" : r.known.length ? `<small>${r.known.length}/${PER_DAY}</small>` : ""}`;
+      const sub = r.done ? (r.test ? `${Math.round((r.test.score / r.test.total) * 100)}점` : "완료")
+        : r.known.length ? `${r.known.length}/${PER_DAY}`
+        : isMissed(k) ? "미학습"
+        : isWeekly(k) ? "복습" : "";
+      b.innerHTML = `${day}${sub ? `<small>${sub}</small>` : ""}`;
       b.dataset.date = k;
       b.disabled = k > tk;
-      b.setAttribute("aria-label", `${m.getMonth() + 1}월 ${day}일${r.done ? " 학습 완료" : ""}`);
+      b.setAttribute("aria-label", `${m.getMonth() + 1}월 ${day}일${isWeekly(k) ? " 주간 복습" : ""}${r.done ? " 학습 완료" : isMissed(k) ? " 미학습" : ""}`);
       cal.appendChild(b);
     }
+  }
+
+  // ---------- 주간 테스트 (단어 보고 뜻 고르기, 4지선다) ----------
+  const meaningParts = (w) => w.meaning.split(",").map((x) => x.trim());
+  function makeOptions(w) {
+    const picked = [w];
+    const used = new Set(meaningParts(w));
+    // 같은 품사의 이번 주 단어를 먼저 쓰고, 모자라면 전체 단어장에서 채운다
+    for (const c of [...shuffle(state.words), ...shuffle(WORD_POOL)]) {
+      if (picked.length === 4) break;
+      if (c.pos !== w.pos || meaningParts(c).some((x) => used.has(x))) continue;
+      meaningParts(c).forEach((x) => used.add(x));
+      picked.push(c);
+    }
+    return shuffle(picked);
+  }
+  // practice: 틀린 단어만 다시 풀기 (점수는 기록하지 않음)
+  function beginTest(words, practice) {
+    state.test = {
+      stage: "quiz", i: 0, picked: null, wrong: [], practice,
+      qs: shuffle(words).map((w) => ({ w, options: makeOptions(w) })),
+    };
+    renderHead(); renderTest();
+  }
+  function renderTest() {
+    const t = state.test;
+    const box = $("test");
+    if (t.stage === "setup") {
+      const sizes = [20, 40].filter((n) => n < state.words.length);
+      box.innerHTML = `
+        <p class="q">몇 문제를 풀까요?</p>
+        <p class="qpos">이번 주 단어에서 무작위로 나와요. 끝까지 풀면 학습 완료로 기록돼요.</p>
+        <div class="row">
+          ${sizes.map((n) => `<button class="primary" data-size="${n}">${n}문제</button>`).join("")}
+          <button class="primary" data-size="${state.words.length}">전체 ${state.words.length}문제</button>
+        </div>
+        <div class="row"><button data-act="exit">단어 더 복습하기</button></div>`;
+      return;
+    }
+    if (t.stage === "result") {
+      const total = t.qs.length;
+      const score = total - t.wrong.length;
+      box.innerHTML = `
+        <p class="score">${score} / ${total}</p>
+        <p class="center">${t.wrong.length ? `틀린 단어 ${t.wrong.length}개를 다시 확인해 보세요.` : "모두 맞혔어요!"}</p>
+        ${t.wrong.length ? `<ul>${t.wrong.map((w) => `<li><b>${w.word}</b><span>${w.meaning}</span></li>`).join("")}</ul>` : ""}
+        <div class="row">
+          ${t.wrong.length ? `<button class="primary" data-act="retry">틀린 단어만 다시 풀기</button>` : ""}
+          <button data-act="exit">단어 목록으로</button>
+        </div>`;
+      return;
+    }
+    const { w, options } = t.qs[t.i];
+    const answered = t.picked !== null;
+    const ok = answered && options[t.picked] === w;
+    box.innerHTML = `
+      <p class="center">${t.i + 1} / ${t.qs.length}</p>
+      <p class="q">${w.word}</p>
+      <p class="qpos">${posLabel(w.pos)}</p>
+      <div class="opts">${options.map((o, i) => {
+        const cls = !answered ? "" : o === w ? "right" : i === t.picked ? "wrong" : "";
+        return `<button data-opt="${i}" class="${cls}" ${answered ? "disabled" : ""}>${o.meaning}</button>`;
+      }).join("")}</div>
+      <p class="fb" role="status">${answered ? (ok ? "정답이에요!" : `오답이에요. 정답: ${w.meaning}`) : ""}</p>
+      <div class="row">
+        <button data-act="exit">그만두기</button>
+        ${answered ? `<button class="primary" data-act="next">${t.i + 1 < t.qs.length ? "다음 문제" : "결과 보기"}</button>` : ""}
+      </div>`;
+    if (answered) box.querySelector("[data-act=next]").focus();
+  }
+  function finishTest() {
+    const t = state.test;
+    t.stage = "result";
+    if (!t.practice) {
+      const total = t.qs.length;
+      setRec(state.date, { ...rec(state.date), done: true, test: { score: total - t.wrong.length, total } });
+    }
+    renderAll();
+    renderTest();
   }
 
   function renderAll() { renderHead(); renderCards(); renderStats(); renderCalendar(); }
@@ -539,10 +709,32 @@
   $("btnReview").onclick = () => (state.review ? loadDate(todayKey()) : startReview());
   $("btnDone").onclick = () => {
     if (state.review) { loadDate(todayKey()); return; }
+    if (state.weekly) {
+      state.test = { stage: "setup" };
+      renderHead(); renderTest();
+      $("main").scrollIntoView({ block: "start" });
+      return;
+    }
     const r = rec(state.date);
     setRec(state.date, { ...r, done: !r.done });
     renderAll();
   };
+
+  $("test").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    const t = state.test;
+    if (!b || !t) return;
+    if (b.dataset.size) beginTest(shuffle(state.words).slice(0, Number(b.dataset.size)), false);
+    else if (b.dataset.opt && t.picked === null) {
+      t.picked = Number(b.dataset.opt);
+      const q = t.qs[t.i];
+      if (q.options[t.picked] !== q.w) t.wrong.push(q.w);
+      renderTest();
+    } else if (b.dataset.act === "next") {
+      if (t.i + 1 < t.qs.length) { t.i++; t.picked = null; renderTest(); } else finishTest();
+    } else if (b.dataset.act === "retry") beginTest(t.wrong, true);
+    else if (b.dataset.act === "exit") { state.test = null; renderAll(); }
+  });
 
   $("grid").addEventListener("click", (e) => {
     const mask = e.target.closest(".mask");
@@ -560,7 +752,7 @@
       return;
     }
     const kb = e.target.closest("[data-known]");
-    if (kb && state.review) {
+    if (kb && isMixed()) {
       const w = kb.dataset.known;
       const m = masteredSet();
       if (m.has(w)) {
