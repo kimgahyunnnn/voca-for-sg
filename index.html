@@ -248,12 +248,18 @@
   const NEW_START = "2026-12-12";
 
   // [주간 복습] 이 날짜 이후의 일요일은 새 단어 없이 그 주(월~토) 단어를 복습하고 테스트한다.
-  const WEEKLY_START = "2026-12-14";
+  const WEEKLY_START = "2026-12-13";
   const isWeekly = (k) => k >= WEEKLY_START && parseKey(k).getDay() === 0;
   const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); };
   // dateKey 전까지 지나간 복습 일요일 수 → 그만큼 빼야 단어를 건너뛰지 않는다
   const FIRST_WEEKLY = dayIndex(parseKey(WEEKLY_START)) + ((7 - parseKey(WEEKLY_START).getDay()) % 7);
   const weeklyBefore = (dateKey) => Math.max(0, Math.ceil((dayIndex(parseKey(dateKey)) - FIRST_WEEKLY) / 7));
+
+  // 12/13은 새 단어가 나간 뒤에 복습일로 바뀌었다. 이미 공개된 12/14~16 단어는 그대로 두고,
+  // 12/13에 배정됐던 단어(1번째 묶음)는 12/17에 내보낸다. 12/18부터는 원래 계산과 이어진다.
+  const SLOT_FIX = { "2026-12-14": 2, "2026-12-15": 3, "2026-12-16": 4, "2026-12-17": 1 };
+  const slotOf = (dateKey) => SLOT_FIX[dateKey] ??
+    dayIndex(parseKey(dateKey)) - dayIndex(parseKey(NEW_START)) - weeklyBefore(dateKey);
 
   const SEQ = (() => {
     const byBatch = new Map();
@@ -271,7 +277,7 @@
   }
   function wordsFor(dateKey) {
     if (dateKey < NEW_START) return legacyWordsFor(dateKey);
-    const start = (dayIndex(parseKey(dateKey)) - dayIndex(parseKey(NEW_START)) - weeklyBefore(dateKey)) * PER_DAY;
+    const start = slotOf(dateKey) * PER_DAY;
     const list = [];
     for (let i = 0; i < PER_DAY; i++) {
       const k = start + i;
